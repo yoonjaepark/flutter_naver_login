@@ -11,15 +11,6 @@ class MockFlutterNaverLoginPlatform
     with MockPlatformInterfaceMixin
     implements FlutterNaverLoginPlatform {
   @override
-  Future<void> initSdk({
-    required String clientId,
-    required String clientName,
-    required String clientSecret,
-  }) async {
-    // Mock implementation
-  }
-
-  @override
   Future<bool> isLoggedIn() async {
     return true;
   }
@@ -100,10 +91,8 @@ void main() {
     final result = await fakePlatform.getCurrentAccessToken();
     expect(result.accessToken, 'mockAccessToken');
     expect(result.refreshToken, 'mockRefreshToken');
-    expect(
-      result.expiresAt,
-      DateTime.now().add(Duration(days: 1)).toIso8601String(),
-    );
+    expect(DateTime.parse(result.expiresAt), isA<DateTime>());
+    expect(DateTime.parse(result.expiresAt).isAfter(DateTime.now()), isTrue);
     expect(result.tokenType, 'bearer');
   });
 

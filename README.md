@@ -1,8 +1,7 @@
 # flutter_naver_login
-[![Build Status](https://img.shields.io/badge/pub-v2.1.1-success.svg)](https://pub.dev/packages/flutter_naver_login)
-[![Build Status](https://img.shields.io/badge/naverAosSDK-v5.10.0-success.svg)](https://github.com/naver/naveridlogin-sdk-android)
-[![Build Status](https://img.shields.io/badge/naverIosSDK-v5.0.0-success.svg)](https://github.com/naver/naveridlogin-sdk-ios-swift)
-[![Build Status](https://img.shields.io/badge/build-passing-success.svg)](https://travis-ci.org/roughike/flutter_naver_login)
+[![pub package](https://img.shields.io/pub/v/flutter_naver_login.svg)](https://pub.dev/packages/flutter_naver_login)
+[![Build Status](https://img.shields.io/badge/naverAosSDK-v5.12.0-success.svg)](https://github.com/naver/naveridlogin-sdk-android)
+[![iOS SDK](https://img.shields.io/badge/naverIosSDK-v5.2.x-success.svg)](https://github.com/naver/naveridlogin-sdk-ios-swift)
 
 A Flutter plugin for using the native Naver Login SDKs on Android and iOS.
 
@@ -20,7 +19,7 @@ Add the following to your `pubspec.yaml` file:
 
 ```yaml
 dependencies:
-  flutter_naver_login: ^2.1.0
+  flutter_naver_login: ^2.2.0
 ```
 
 ### 2. Platform Setup
@@ -41,7 +40,7 @@ dependencies:
 
 ```xml
 <application
-    android:name="io.flutter.app.FlutterApplication"
+    android:name="${applicationName}"
     android:label="your_app_name"
     android:icon="@mipmap/ic_launcher">
     <meta-data
@@ -56,16 +55,16 @@ dependencies:
 </application>
 ```
 
-3. Use `FlutterFragmentActivity` in your MainActivity:
+3. Keep the standard `FlutterActivity` in your MainActivity. Register your application's package name in the NAVER developer console:
 
 ```kotlin
-import io.flutter.embedding.android.FlutterFragmentActivity
+import io.flutter.embedding.android.FlutterActivity
 
-class MainActivity: FlutterFragmentActivity()
+class MainActivity: FlutterActivity()
 ```
 
 #### iOS
-1. Install pods:
+1. Set the deployment target to iOS 15.0 or later. The plugin provides Swift Package Manager and CocoaPods manifests. For CocoaPods projects, install pods:
 ```bash
 cd ios
 pod install
@@ -102,25 +101,21 @@ pod install
 <string>[ServiceAppName]</string>
 ```
 
-3. Update your AppDelegate:
+3. Register the same callback scheme in the NAVER developer console. Version 2.2.0 forwards callback URLs through the plugin for both AppDelegate and SceneDelegate. Preserve Flutter's normal plugin registration and URL forwarding; remove duplicate NAVER-specific URL handlers when migrating.
 
-```swift
-import NidThirdPartyLogin
-
-@UIApplicationMain
-class AppDelegate: FlutterAppDelegate {
-    override func application(_ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey : Any] = [:]) -> Bool {
-        if (NidOAuth.shared.handleURL(url) == true) { // If the URL was passed from the Naver app
-          return true
-        }
-     		
-        // Handle URLs coming from other apps
-        return false
-    }
-}
-```
+The SDK accepts initialization only once per process. Configure credentials before the first SDK initialization, then restart the app after changing them.
 
 ## Migration Guide
+
+### Migration to 2.2.0
+
+- Requires Flutter 3.41 or later. Each app must configure its own NAVER credentials, Android package name, and iOS callback URL scheme.
+- Swift Package Manager and CocoaPods integration are both provided; native login is supported on Android and iOS only.
+- Android NAVER Login SDK is upgraded to 5.12.0.
+- iOS NAVER Login SDK is upgraded to 5.2.x.
+- iOS deployment target must be 15.0 or later. Xcode 16.0 or later is required by the iOS SDK.
+- iOS login now prefers the NAVER app and falls back to the in-app browser. Set `loginBehavior` to `web` or `app` only when you need to override this behavior.
+- Remove any machine-specific `org.gradle.java.home` value from the application project and configure JDK 17 through Flutter or Android Studio.
 
 ### iOS Migration from pre-2.1.0 to 2.1.0
 
@@ -269,8 +264,7 @@ try {
 try {
   final NaverToken token = await FlutterNaverLogin.getCurrentAccessToken();
   if (token.isValid()) {
-    print('Access Token: ${token.accessToken}');
-    print('Refresh Token: ${token.refreshToken}');
+    // Use tokens for authentication; do not write them to logs.
     print('Token Type: ${token.tokenType}');
     print('Expires At: ${token.expiresAt}');
   }
@@ -322,11 +316,11 @@ try {
 1. **CocoaPods Version Error**
    - Solution: Update your Podfile to specify the minimum deployment target:
    ```ruby
-   platform :ios, '13.0' // https://github.com/naver/naveridlogin-sdk-ios-swift
+   platform :ios, '15.0'
    ```
 
 2. **Build System Error**
-   - Solution: In Xcode, go to File > Project Settings and change Build System to "Legacy Build System"
+   - Check that Flutter 3.41+, Xcode 16+, and iOS 15+ deployment targets are configured. Use the default Xcode build system.
 
 3. **Linker Error**
    - Solution: Clean the build folder and rebuild:
@@ -339,10 +333,10 @@ try {
 ### Android Issues
 
 1. **Back Button Issue**
-   - Solution: Use the provided `MainActivity` code with `shouldAutomaticallyHandleOnBackPressed`
+   - Use the standard Flutter activity and check that login cancellation returns control to the application.
 
 2. **Proguard Issues**
-   - Solution: Add the provided Proguard rules to your `proguard-rules.pro` file
+   - Verify an actual release build with R8 enabled. Report the specific missing-class or keep-rule error rather than disabling shrinking globally.
 
 ## Contributing
 

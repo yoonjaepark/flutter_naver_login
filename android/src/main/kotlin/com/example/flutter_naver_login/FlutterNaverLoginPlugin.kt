@@ -2,17 +2,11 @@ package com.example.flutter_naver_login
 
 import android.app.Activity
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import androidx.activity.result.ActivityResult
-import androidx.activity.result.ActivityResultLauncher
-import androidx.activity.result.contract.ActivityResultContracts
 import com.navercorp.nid.NaverIdLoginSDK
 import com.navercorp.nid.oauth.NidOAuthLogin
-import com.navercorp.nid.oauth.OAuthLoginCallback
-import com.navercorp.nid.util.AndroidVer
-import io.flutter.embedding.android.FlutterFragmentActivity
+import com.navercorp.nid.oauth.util.NidOAuthCallback
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
@@ -33,6 +27,7 @@ import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.*
 import java.util.concurrent.ExecutionException
+import java.util.concurrent.atomic.AtomicBoolean
 
 /// 네이버 로그인 상태를 나타내는 열거형
 enum class NaverLoginStatus(val value: String) {
@@ -83,12 +78,7 @@ class FlutterNaverLoginPlugin : FlutterPlugin, MethodCallHandler, ActivityAware 
 
     // Must use this activity instead of context (flutterPluginBinding.applicationContext) to avoid AppCompat issue
     private var activity: Activity? = null
-    private lateinit var launcher: ActivityResultLauncher<Intent>
     private lateinit var context: Context
-
-    // pendingResult in login function
-    // used to call flutter result in launcher
-    private var pendingResult: Result? = null
 
     // MARK: - FlutterPlugin
 
@@ -97,7 +87,7 @@ class FlutterNaverLoginPlugin : FlutterPlugin, MethodCallHandler, ActivityAware 
         channel = MethodChannel(flutterPluginBinding.binaryMessenger, "flutter_naver_login")
         channel.setMethodCallHandler(this)
 
-        NaverIdLoginSDK.showDevelopersLog(true)
+        NaverIdLoginSDK.showDevelopersLog(false)
 
         try {
             context.packageName?.let { packageName ->
@@ -112,8 +102,6 @@ class FlutterNaverLoginPlugin : FlutterPlugin, MethodCallHandler, ActivityAware 
                     val clientName = bundle.getString("com.naver.sdk.clientName")
 
                     println("=== Naver Login Plugin Registration ===")
-                    println("ClientID: $clientId")
-                    println("ClientSecret: $clientSecret")
                     println("ClientName: $clientName")
                     println("===================================")
 
@@ -148,39 +136,6 @@ class FlutterNaverLoginPlugin : FlutterPlugin, MethodCallHandler, ActivityAware 
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
         activity = binding.activity
-        launcher = (binding.activity as FlutterFragmentActivity).registerForActivityResult(
-            ActivityResultContracts.StartActivityForResult()
-        ) { result: ActivityResult ->
-            if (pendingResult != null) {
-                when (result.resultCode) {
-                    Activity.RESULT_OK -> {
-                        mainScope.launch {
-                            getCurrentAccount(pendingResult!!)
-                        }
-                    }
-                    Activity.RESULT_CANCELED -> {
-                        val errorCode = NaverIdLoginSDK.getLastErrorCode().code
-                        val errorDesc = NaverIdLoginSDK.getLastErrorDescription()
-
-                        // 사용자 취소인지 확인
-                        if (errorCode == "user_cancel" || errorDesc?.contains("cancel") == true) {
-                            sendResult(NaverLoginStatus.LOGGED_OUT, null, null, pendingResult!!)
-                        } else {
-                            pendingResult!!.success(object : HashMap<String, String>() {
-                                init {
-                                    put("status", "error")
-                                    put("errorMessage", "errorCode:$errorCode, errorDesc:$errorDesc")
-                                }
-                            })
-                        }
-                    }
-                    else -> {
-                        pendingResult!!.success(null)
-                    }
-                }
-            }
-            pendingResult = null
-        }
     }
 
     override fun onDetachedFromActivityForConfigChanges() {
@@ -197,7 +152,19 @@ class FlutterNaverLoginPlugin : FlutterPlugin, MethodCallHandler, ActivityAware 
 
     // MARK: - MethodCallHandler
 
-    override fun onMethodCall(call: MethodCall, result: Result) {
+    override fun onMethodCall(call: MethodCall, rawResult: Result) {
+        val completed = AtomicBoolean(false)
+        val result = object : Result {
+            override fun success(value: Any?) {
+                if (completed.compareAndSet(false, true)) rawResult.success(value)
+            }
+            override fun error(code: String, message: String?, details: Any?) {
+                if (completed.compareAndSet(false, true)) rawResult.error(code, message, details)
+            }
+            override fun notImplemented() {
+                if (completed.compareAndSet(false, true)) rawResult.notImplemented()
+            }
+        }
         println("🔥 Called method: ${call.method}")
 
         when (FlutterPluginMethod.fromMethodName(call.method)) {
@@ -227,12 +194,10 @@ class FlutterNaverLoginPlugin : FlutterPlugin, MethodCallHandler, ActivityAware 
 
     private fun initSdk(result: Result, clientId: String, clientName: String, clientSecret: String) {
         try {
-            NaverIdLoginSDK.showDevelopersLog(true)
+            NaverIdLoginSDK.showDevelopersLog(false)
 
             println("Init SDK")
-            println("- clientId: $clientId")
             println("- clientName: $clientName")
-            println("- clientSecret: $clientSecret")
 
             NaverIdLoginSDK.initialize(context, clientId, clientSecret, clientName)
             sendResult(NaverLoginStatus.LOGGED_OUT, null, null, result)
@@ -293,7 +258,7 @@ class FlutterNaverLoginPlugin : FlutterPlugin, MethodCallHandler, ActivityAware 
         val oauthLoginPrefNamePerApp = "NaverOAuthLoginEncryptedPreferenceData"
         val oldOauthLoginPrefName = "NaverOAuthLoginPreferenceData"
 
-        if (Build.VERSION.SDK_INT >= AndroidVer.API_24_NOUGAT) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             try {
                 println("- try clear old oauth login prefs")
                 applicationContext.deleteSharedPreferences(oldOauthLoginPrefName)
@@ -321,7 +286,7 @@ class FlutterNaverLoginPlugin : FlutterPlugin, MethodCallHandler, ActivityAware 
         val oauthLoginPrefNamePerApp = "NaverOAuthLoginEncryptedPreferenceData"
         val oldOauthLoginPrefName = "NaverOAuthLoginPreferenceData"
 
-        if (Build.VERSION.SDK_INT >= AndroidVer.API_24_NOUGAT) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             try {
                 println("- try clear old oauth login prefs")
                 context.deleteSharedPreferences(oldOauthLoginPrefName)
@@ -354,29 +319,14 @@ class FlutterNaverLoginPlugin : FlutterPlugin, MethodCallHandler, ActivityAware 
             return
         }
 
-        pendingResult = result
-
-        // 기존 토큰이 있다면 먼저 삭제 (user_cancel 문제 방지)
-        try {
-            if (NaverIdLoginSDK.getAccessToken() != null) {
-                println("Existing token found, logging out first")
-                NaverIdLoginSDK.logout()
-            }
-        } catch (e: Exception) {
-            // 토큰 체크 실패는 무시하고 계속 진행
-            println("Token check failed: ${e.message}")
-        }
-
-        val mOAuthLoginHandler = object : OAuthLoginCallback {
+        val mOAuthLoginHandler = object : NidOAuthCallback {
             override fun onSuccess() {
                 mainScope.launch {
                     getCurrentAccount(result)
                 }
             }
 
-            override fun onFailure(httpStatus: Int, message: String) {
-                val errorCode = NaverIdLoginSDK.getLastErrorCode().code
-                val errorDesc = NaverIdLoginSDK.getLastErrorDescription()
+            override fun onFailure(errorCode: String, errorDesc: String) {
 
                 // 사용자 취소인지 확인
                 if (errorCode == "user_cancel" || errorDesc?.contains("cancel") == true) {
@@ -389,56 +339,38 @@ class FlutterNaverLoginPlugin : FlutterPlugin, MethodCallHandler, ActivityAware 
                         }
                     })
                 }
-                // Already handled result. We don't need this at the ActivityResult as pending status
-                pendingResult = null
             }
 
-            override fun onError(errorCode: Int, message: String) {
-                // 사용자 취소인지 확인
-                if (message.contains("user_cancel") || message.contains("cancel")) {
-                    sendResult(NaverLoginStatus.LOGGED_OUT, null, null, result)
-                } else {
-                    onFailure(errorCode, message)
-                }
-                pendingResult = null
-            }
         }
 
         activity?.let {
             NaverIdLoginSDK.authenticate(it, mOAuthLoginHandler)
         } ?: run {
             sendError("Activity is null", result)
-            pendingResult = null
         }
     }
 
     private fun logout(result: Result) {
-        try {
-            NaverIdLoginSDK.logout()
-        } catch (e: Exception) {
-            /**
-            Firebase Crasylytics error workaround
-
-            ArrayDecoders.decodeUnknownField
-            com.google.crypto.tink.shaded.protobuf.c0 - Protocol message contained an invalid tag (zero).
-             */
-            e.printStackTrace()
-        } finally {
-            sendResult(NaverLoginStatus.LOGGED_OUT, null, null, result)
-        }
-    }
-
-    private fun logoutAndDeleteToken(result: Result) {
-        val mOAuthLoginHandler = object : OAuthLoginCallback {
+        NaverIdLoginSDK.logout(object : NidOAuthCallback {
             override fun onSuccess() {
                 sendResult(NaverLoginStatus.LOGGED_OUT, null, null, result)
             }
 
-            override fun onFailure(httpStatus: Int, message: String) {
+            override fun onFailure(errorCode: String, errorDesc: String) {
+                sendError("errorCode:$errorCode, errorDesc:$errorDesc", result)
+            }
+        })
+    }
+
+    private fun logoutAndDeleteToken(result: Result) {
+        val mOAuthLoginHandler = object : NidOAuthCallback {
+            override fun onSuccess() {
+                sendResult(NaverLoginStatus.LOGGED_OUT, null, null, result)
+            }
+
+            override fun onFailure(errorCode: String, errorDesc: String) {
                 // 서버에서 token 삭제에 실패했어도 클라이언트에 있는 token 은 삭제되어 로그아웃된 상태이다
                 // 실패했어도 클라이언트 상에 token 정보가 없기 때문에 추가적으로 해줄 수 있는 것은 없음
-                val errorCode = NaverIdLoginSDK.getLastErrorCode().code
-                val errorDesc = NaverIdLoginSDK.getLastErrorDescription()
                 result.success(object : HashMap<String, String>() {
                     init {
                         put("status", "error")
@@ -447,9 +379,6 @@ class FlutterNaverLoginPlugin : FlutterPlugin, MethodCallHandler, ActivityAware 
                 })
             }
 
-            override fun onError(errorCode: Int, message: String) {
-                onFailure(errorCode, message)
-            }
         }
 
         NidOAuthLogin().callDeleteTokenApi(mOAuthLoginHandler)
@@ -493,7 +422,7 @@ class FlutterNaverLoginPlugin : FlutterPlugin, MethodCallHandler, ActivityAware 
             return
         }
 
-        val mOAuthLoginHandler = object : OAuthLoginCallback {
+        val mOAuthLoginHandler = object : NidOAuthCallback {
             override fun onSuccess() {
                 val accessToken = NaverIdLoginSDK.getAccessToken()
                 val newRefreshToken = NaverIdLoginSDK.getRefreshToken()
@@ -513,9 +442,7 @@ class FlutterNaverLoginPlugin : FlutterPlugin, MethodCallHandler, ActivityAware 
                 }
             }
 
-            override fun onFailure(httpStatus: Int, message: String) {
-                val errorCode = NaverIdLoginSDK.getLastErrorCode().code
-                val errorDescription = NaverIdLoginSDK.getLastErrorDescription()
+            override fun onFailure(errorCode: String, errorDescription: String) {
                 result.success(object : HashMap<String, String>() {
                     init {
                         put("status", "error")
@@ -524,9 +451,6 @@ class FlutterNaverLoginPlugin : FlutterPlugin, MethodCallHandler, ActivityAware 
                 })
             }
 
-            override fun onError(errorCode: Int, message: String) {
-                onFailure(errorCode, message)
-            }
         }
 
         NidOAuthLogin().callRefreshAccessTokenApi(mOAuthLoginHandler)
@@ -557,6 +481,8 @@ class FlutterNaverLoginPlugin : FlutterPlugin, MethodCallHandler, ActivityAware 
             val apiURL = "https://openapi.naver.com/v1/nid/me"
             val url = URL(apiURL)
             val con = url.openConnection() as HttpURLConnection
+            con.connectTimeout = 15000
+            con.readTimeout = 15000
             con.requestMethod = "GET"
             con.setRequestProperty("Authorization", header)
             val responseCode = con.responseCode

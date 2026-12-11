@@ -1,3 +1,19 @@
+## 2.2.0
+
+* Upgrade Android NAVER Login SDK to 5.12.0.
+* Upgrade iOS NAVER Login SDK to 5.2.x.
+* Raise the minimum iOS deployment target to 15.0 to match the iOS SDK requirements.
+* Prefer the NAVER app for iOS authentication, with in-app browser fallback.
+* Pass iOS credentials and callback URL to the SDK during initialization.
+* Remove the Android ActivityResult path that could duplicate login results or require `FlutterFragmentActivity`.
+* Remove the example app's machine-specific JDK path.
+* Fix analyzer warnings, unstable token test timing, and Dart/native map-key consistency.
+* Require Flutter 3.41 or later and document per-application NAVER credentials and callback configuration.
+* Add Swift Package Manager dependencies and AppDelegate/SceneDelegate callback forwarding.
+* Adapt Android authentication and asynchronous logout to SDK 5.12 callbacks and prevent duplicate method-channel replies.
+* Preserve token deletion errors and correctly decode login-status and token-refresh responses.
+* Add native logged-out integration coverage and method-channel regression tests.
+
 ## 2.1.1
 * iOS migration guide updates
   * Added detailed migration steps from pre-2.1.0 to 2.1.0

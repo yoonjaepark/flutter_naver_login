@@ -24,7 +24,7 @@ class MethodChannelFlutterNaverLogin extends FlutterNaverLoginPlatform {
   Future<NaverLoginResult> logIn() async {
     try {
       final raw = await methodChannel.invokeMethod('logIn');
-      final result = Map<String, dynamic>.from(raw);
+      final result = _asMap(raw);
       return NaverLoginResult.fromMap(result);
     } on PlatformException catch (e) {
       return NaverLoginResult(
@@ -38,8 +38,8 @@ class MethodChannelFlutterNaverLogin extends FlutterNaverLoginPlatform {
   @override
   Future<NaverLoginResult> logOut() async {
     try {
-      await methodChannel.invokeMethod('logOut');
-      return NaverLoginResult(status: NaverLoginStatus.loggedOut);
+      final raw = await methodChannel.invokeMethod('logOut');
+      return NaverLoginResult.fromMap(_asMap(raw, fallbackStatus: 'loggedOut'));
     } on PlatformException catch (e) {
       return NaverLoginResult(
         status: NaverLoginStatus.error,
@@ -52,8 +52,8 @@ class MethodChannelFlutterNaverLogin extends FlutterNaverLoginPlatform {
   @override
   Future<NaverLoginResult> logOutAndDeleteToken() async {
     try {
-      await methodChannel.invokeMethod('logoutAndDeleteToken');
-      return NaverLoginResult(status: NaverLoginStatus.loggedOut);
+      final raw = await methodChannel.invokeMethod('logoutAndDeleteToken');
+      return NaverLoginResult.fromMap(_asMap(raw, fallbackStatus: 'loggedOut'));
     } on PlatformException catch (e) {
       return NaverLoginResult(
         status: NaverLoginStatus.error,
@@ -83,8 +83,10 @@ class MethodChannelFlutterNaverLogin extends FlutterNaverLoginPlatform {
   /// 현재 로그인 상태를 확인하는 메서드
   @override
   Future<bool> isLoggedIn() async {
-    final result = await methodChannel.invokeMethod<bool>('isLoggedIn');
-    return result ?? false;
+    final result = await methodChannel.invokeMethod<Object?>('isLoggedIn');
+    if (result is bool) return result;
+    return NaverLoginResult.fromMap(_asMap(result)).status ==
+        NaverLoginStatus.loggedIn;
   }
 
   /// 현재 액세스 토큰 정보를 조회하는 메서드
@@ -100,9 +102,7 @@ class MethodChannelFlutterNaverLogin extends FlutterNaverLoginPlatform {
       // 여기서 내부 accessToken만 넘겨야 함!
       final accessTokenMap = result['accessToken'];
       if (accessTokenMap is Map) {
-        return NaverToken.fromMap(
-          Map<String, dynamic>.from(accessTokenMap),
-        );
+        return NaverToken.fromMap(Map<String, dynamic>.from(accessTokenMap));
       } else {
         return NaverToken.empty();
       }
@@ -121,9 +121,22 @@ class MethodChannelFlutterNaverLogin extends FlutterNaverLoginPlatform {
       if (result == null) {
         return NaverToken.empty();
       }
-      return NaverToken.fromMap(Map<String, dynamic>.from(result));
+      final token = result['accessToken'];
+      return token is Map
+          ? NaverToken.fromMap(Map<String, dynamic>.from(token))
+          : NaverToken.empty();
     } on PlatformException {
       return NaverToken.empty();
     }
+  }
+
+  Map<String, dynamic> _asMap(Object? value, {String? fallbackStatus}) {
+    if (value is Map) {
+      return Map<String, dynamic>.from(value);
+    }
+    if (fallbackStatus != null) {
+      return <String, dynamic>{'status': fallbackStatus};
+    }
+    return <String, dynamic>{'status': NaverLoginStatus.error.name};
   }
 }

@@ -5,13 +5,6 @@ import SafariServices
 import UIKit
 
 /// 네이버 로그인 상태를 나타내는 열거형
-private enum NaverLoginState {
-    case idle
-    case inProgress
-    case cancelled
-}
-
-/// 네이버 로그인 상태를 나타내는 열거형
 public enum NaverLoginStatus: String {
     case loggedIn = "loggedIn"
     case loggedOut = "loggedOut"
@@ -56,53 +49,25 @@ private enum NaverLoginPluginMethod {
 
 /// 네이버 로그인 플러그인의 메인 클래스
 @objc
-public class FlutterNaverLoginPlugin: NSObject, FlutterPlugin {
+public class FlutterNaverLoginPlugin: NSObject, FlutterPlugin, FlutterSceneLifeCycleDelegate {
     private var pendingResult: FlutterResult?
-    private var loginState: NaverLoginState = .idle
 
     // MARK: - Lifecycle
 
     override public init() {
         super.init()
-        setupNotifications()
-    }
-
-    deinit {
-        NotificationCenter.default.removeObserver(self)
-    }
-
-    // MARK: - Private Methods
-
-    private func setupNotifications() {
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(appDidEnterBackground),
-            name: UIApplication.didEnterBackgroundNotification,
-            object: nil)
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(appWillEnterForeground),
-            name: UIApplication.willEnterForegroundNotification,
-            object: nil)
-    }
-
-    @objc private func appDidEnterBackground() {
-        if case .inProgress = loginState {
-            loginState = .cancelled
-        }
-    }
-
-    @objc private func appWillEnterForeground() {
-        if case .cancelled = loginState {
-            sendError(message: "Login cancelled by user")
-            loginState = .idle
-        }
     }
 
     // MARK: - Flutter Plugin Registration
 
     public static func register(with registrar: FlutterPluginRegistrar) {
         let instance = FlutterNaverLoginPlugin()
+        let channel = FlutterMethodChannel(
+            name: "flutter_naver_login",
+            binaryMessenger: registrar.messenger())
+        registrar.addMethodCallDelegate(instance, channel: channel)
+        registrar.addApplicationDelegate(instance)
+        registrar.addSceneDelegate(instance)
         
         // Info.plist에서 네이버 로그인 설정 값 읽기
         let infoDictionary = Bundle.main.infoDictionary
@@ -115,19 +80,29 @@ public class FlutterNaverLoginPlugin: NSObject, FlutterPlugin {
             return
         }
         
-        // SDK 초기화
-        NidOAuth.shared.initialize()
+        // SDK 초기화 및 앱 우선 로그인 설정
+        NidOAuth.shared.initialize(
+            appName: appName,
+            clientId: clientId,
+            clientSecret: clientSecret,
+            urlScheme: urlScheme
+        )
+        NidOAuth.shared.setLoginBehavior(.appPreferredWithInAppBrowserFallback)
         
-        // 기본 로그인 동작 설정 (웹뷰)
-        NidOAuth.shared.setLoginBehavior(.inAppBrowser)
-        
-        let channel = FlutterMethodChannel(
-            name: "flutter_naver_login",
-            binaryMessenger: registrar.messenger())
-        registrar.addMethodCallDelegate(instance, channel: channel)
     }
 
     // MARK: - Handle Method Calls
+
+    public func application(_ application: UIApplication, open url: URL,
+                            options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
+        return NidOAuth.shared.handleURL(url)
+    }
+
+    public func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) -> Bool {
+        return URLContexts.reduce(false) { handled, context in
+            NidOAuth.shared.handleURL(context.url) || handled
+        }
+    }
 
     public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
         if pendingResult != nil {
@@ -139,7 +114,8 @@ public class FlutterNaverLoginPlugin: NSObject, FlutterPlugin {
         switch flutterMethod {
         case .initSdk:
             guard let args = call.arguments as? [String: Any] else {
-            result(FlutterError(code: "INVALID_ARGUMENTS", 
+            pendingResult = nil
+            result(FlutterError(code: "INVALID_ARGUMENTS",
                               message: "Arguments are required", 
                               details: nil))
             return
@@ -178,6 +154,13 @@ public class FlutterNaverLoginPlugin: NSObject, FlutterPlugin {
             return
         }
 
+        NidOAuth.shared.initialize(
+            appName: appName,
+            clientId: clientId,
+            clientSecret: clientSecret,
+            urlScheme: urlScheme
+        )
+
         // 로그인 동작 설정
         if let behavior = args["loginBehavior"] as? String {
             switch behavior.lowercased() {
@@ -185,6 +168,8 @@ public class FlutterNaverLoginPlugin: NSObject, FlutterPlugin {
                 NidOAuth.shared.setLoginBehavior(.inAppBrowser)
             case "app":
                 NidOAuth.shared.setLoginBehavior(.app)
+            case "apppreferred", "apppreferredwithinappbrowserfallback":
+                NidOAuth.shared.setLoginBehavior(.appPreferredWithInAppBrowserFallback)
             default:
                 print("Unknown login behavior: \(behavior)")
                 break
@@ -196,7 +181,6 @@ public class FlutterNaverLoginPlugin: NSObject, FlutterPlugin {
     }
 
     private func handleLogin() {
-        loginState = .inProgress
         NidOAuth.shared.requestLogin { [weak self] result in
             switch result {
             case .success(let loginResult):
@@ -218,7 +202,6 @@ public class FlutterNaverLoginPlugin: NSObject, FlutterPlugin {
             case .failure(let error):
                 self?.sendError(message: error.localizedDescription)
             }
-            self?.loginState = .idle
         }
     }
 
@@ -355,8 +338,9 @@ public class FlutterNaverLoginPlugin: NSObject, FlutterPlugin {
         }
         
         DispatchQueue.main.async {
-            self.pendingResult?(result)
+            let callback = self.pendingResult
             self.pendingResult = nil
+            callback?(result)
         }
     }
 
@@ -367,8 +351,13 @@ public class FlutterNaverLoginPlugin: NSObject, FlutterPlugin {
         ]
         
         DispatchQueue.main.async {
-            (result ?? self.pendingResult)?(errorInfo)
-            self.pendingResult = nil
+            if let result = result {
+                result(errorInfo)
+            } else {
+                let callback = self.pendingResult
+                self.pendingResult = nil
+                callback?(errorInfo)
+            }
         }
     }
 }

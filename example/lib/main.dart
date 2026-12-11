@@ -10,7 +10,17 @@ import 'package:flutter_naver_login/interface/types/naver_login_status.dart';
 final GlobalKey<ScaffoldMessengerState> snackbarKey =
     GlobalKey<ScaffoldMessengerState>();
 
-void main() => runApp(const MyApp());
+Future<void> main([List<String> args = const []]) async {
+  WidgetsFlutterBinding.ensureInitialized();
+  if (args.length == 2) {
+    await FlutterNaverLogin.channel.invokeMethod('initSdk', {
+      'clientId': args[0],
+      'clientSecret': args[1],
+      'clientName': 'Flutter Naver Login Test',
+    });
+  }
+  runApp(const MyApp());
+}
 
 class MyApp extends StatelessWidget {
   const MyApp({super.key});

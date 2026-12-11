@@ -74,13 +74,13 @@ class NaverAccountResult {
     'email': email,
     'name': name,
     'nickname': nickname,
-    'profileImage': profileImage,
+    'profile_image': profileImage,
     'gender': gender,
     'age': age,
     'birthday': birthday,
-    'birthYear': birthYear,
+    'birthyear': birthYear,
     'mobile': mobile,
-    'mobileE164': mobileE164,
+    'mobile_e164': mobileE164,
   };
 
   /// 네이버 계정 결과를 비교하는 메서드입니다.
